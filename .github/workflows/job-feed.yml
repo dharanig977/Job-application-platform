@@ -21,16 +21,36 @@ concurrency:
 
 jobs:
   fetch:
-    runs-on: ubuntu-latest
+    # Pinned to match the apply agent (ubuntu-latest moved to 26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check required secrets
+        id: secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          missing=""
+          for name in DATABASE_URL; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Skipping this run. Add these repository secrets (Settings > Secrets and variables > Actions):$missing. See docs/setup_guide.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@v5
+        if: steps.secrets.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: steps.secrets.outputs.ready == 'true'
       - name: Fetch new jobs
+        if: steps.secrets.outputs.ready == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DATABASE_URL }}
@@ -40,11 +60,12 @@ jobs:
           INCLUDE_AGGREGATORS: ${{ (github.event.schedule == '2 */6 * * *' || inputs.aggregators) && '1' || '0' }}
         run: node scripts/fetch-jobs.mjs
       - name: Install Claude Code
-        if: env.HAS_CLAUDE == 'true'
+        if: steps.secrets.outputs.ready == 'true' && env.HAS_CLAUDE == 'true'
         env:
           HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
         run: npm install -g @anthropic-ai/claude-code
       - name: Score and tailor resumes for new jobs
+        if: steps.secrets.outputs.ready == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DATABASE_URL }}
