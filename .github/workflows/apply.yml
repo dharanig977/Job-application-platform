@@ -13,20 +13,42 @@ concurrency:
 
 jobs:
   apply:
-    runs-on: ubuntu-latest
+    # Pinned: Playwright cannot install Chromium on ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check required secrets
+        id: secrets
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          missing=""
+          for name in DATABASE_URL CLAUDE_CODE_OAUTH_TOKEN; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Skipping this run. Add these repository secrets (Settings > Secrets and variables > Actions):$missing. See docs/setup_guide.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: actions/setup-node@v5
+        if: steps.secrets.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: steps.secrets.outputs.ready == 'true'
       - name: Install browser and Claude Code
+        if: steps.secrets.outputs.ready == 'true'
         run: |
           npx playwright install --with-deps chromium
           npm install -g @anthropic-ai/claude-code
       - name: Apply to queued jobs
+        if: steps.secrets.outputs.ready == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DATABASE_URL }}
